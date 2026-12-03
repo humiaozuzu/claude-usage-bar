@@ -2,6 +2,11 @@
 
 A Claude Code mod that keeps your plan usage in view: a bar above the prompt shows how much of your limits is left and how full the context window is, so you never get surprised by a rate limit or an auto-compact.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png">
+  <img alt="The usage bar above the Claude Code prompt: 5h 70%, 7d 90% and Fable 60% left at the left; context 25%, prompt cache warm for 47m, $4.3 and 85 tok/s at the right" src="assets/hero-light.png">
+</picture>
+
 ## What it shows
 
 The bar has two groups. At the left, your **account**: what is left of your plan, shared by every session. At the right, **this session**: its context, prompt cache, cost and speed.
@@ -21,6 +26,11 @@ The bar has two groups. At the left, your **account**: what is left of your plan
 Plus a **model dot** in the footer, tinted by the current model family (Opus, Fable).
 
 The desktop app draws each group as one colored pill; the terminal shows the same figures as text.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/states-dark.png">
+  <img alt="Four states of the bar: hovering the account pill shows reset times, hovering the session pill shows context tokens, an Enterprise account shows Org 54.3% $457/$1k, and a nearly used-up plan shows red and amber figures with a cold cache" src="assets/states-light.png">
+</picture>
 
 ## Install
 
