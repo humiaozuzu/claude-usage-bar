@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { pillSvg } from '../hooks/chips'
+
 const FUTURE = '2099-01-01T00:00:00Z'
 
 type Setup = { usage: () => unknown; mem?: Record<string, unknown>; mcp?: (e: any) => unknown }
@@ -70,34 +72,41 @@ test('terminal: band shows short labels with no "left" / "used"', async ($, on) 
   await ui.unmount()
 })
 
-test('desktop: 5h, 7d and ctx share one pill of three divided segments; cost has one decimal', async ($, on) => {
+test('desktop: the account pill sits at the left, this session\'s pill at the right', async ($, on) => {
   setup(on, { usage: FULL })
   await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
   const ui = await mountBand($, 'desktop')
   const found = await images(ui)
-  expect(found.map(c => c.alt)).toEqual(['5h 70% left, 7d 90% left, context 25% used (50k/200k)', '$4.3 estimated cost this session'])
-  const pill = found[0]!.source
-  expect(pill).toContain('>70%</text>')
-  expect(pill).toContain('>90%</text>')
-  expect(pill).toContain('>25%</text>')
-  // Three segments on one tone, a hairline before the second and third; no
-  // icons or bars, and each figure in its level's color (all under half used).
-  expect(pill.match(/class="g\d"/g)?.length).toBe(3)
-  expect(pill.match(/class="s"/g)?.length).toBe(2)
-  // No outline: a tinted fill like the other pills.
-  expect(pill).not.toContain('class="o"')
-  expect(pill).not.toContain('class="i')
-  expect(pill.match(/style="fill:#059669"/g)?.length).toBe(3)
-  // Cost and speed sit after a spacer that takes the row's spare width.
+  expect(found.map(c => c.alt)).toEqual(['5h 70% left, 7d 90% left', 'context 25% used (50k/200k), $4.3 estimated cost this session'])
+  const [account, session] = found.map(c => c.source)
+  expect(account).toContain('>70%</text>')
+  expect(account).toContain('>90%</text>')
+  // Two segments on one tone, a hairline before the second; each figure in
+  // its level's color (all under half used).
+  expect(account!.match(/class="g\d"/g)?.length).toBe(2)
+  expect(account!.match(/class="s"/g)?.length).toBe(1)
+  expect(account!.match(/style="fill:#059669"/g)?.length).toBe(2)
+  // The session pill: context on the neutral tone, then cost, one decimal.
+  expect(session).toContain('>25%</text>')
+  expect(session).toContain('>$4.3</text>')
+  expect(session).toContain('.g0{fill:rgba(120,120,120,0.12)}')
+  // Its segments differ in tone, so no hairlines between them.
+  expect(session).not.toContain('class="s"')
+  // The spacer takes the row's spare width, between the two groups.
   expect((await ui.find({ key: 'spacer' }))?.props).toMatchObject({ flexGrow: 1 })
   await ui.unmount()
 })
 
-// The hidden reset card inside the usage pill's hover scope.
-async function resetCard(ui: any): Promise<any> {
-  const usage = await ui.find({ key: 'usage' })
-  return [usage?.children ?? []].flat().find((c: any) => c?.type === 'Box')
+// The hidden card inside a pill's hover scope: the account's reset times, or
+// this session's context tokens.
+async function cardOf(ui: any, key: 'account' | 'session'): Promise<any> {
+  const scope = await ui.find({ key })
+  return [scope?.children ?? []].flat().find((c: any) => c?.type === 'Box')
 }
+const resetCard = (ui: any) => cardOf(ui, 'account')
+
+// The alt text of this session's pill, the band's last image.
+const sessionAlt = async (ui: any) => (await images(ui)).at(-1)!.alt
 
 test('desktop: reset times sit in a hidden card that the pill reveals on hover', async ($, on) => {
   setup(on, {
@@ -116,11 +125,16 @@ test('desktop: reset times sit in a hidden card that the pill reveals on hover',
   const card = await resetCard(ui)
   expect(card?.props?.key).toBeUndefined()
   const text = JSON.stringify(card)
-  expect(text).toContain('"5h ')
-  expect(text).toMatch(/7d \d+d \d+h · ctx 50k\/200k"/)
+  expect(text).toContain('"5h: ')
+  expect(text).toMatch(/7d: \d+d \d+h"/)
+  expect(text).not.toContain('ctx')
   expect(text).not.toContain('→')
   // Hidden until hovered; the harness's drawing leaves the hover props out.
-  expect(card?.props).toMatchObject({ display: 'none', position: 'absolute' })
+  expect(card?.props).toMatchObject({ display: 'none', position: 'absolute', left: 0 })
+  // This session's card holds the context tokens, pinned to its pill's right edge.
+  const session = await cardOf(ui, 'session')
+  expect(JSON.stringify(session)).toContain('ctx: 50k/200k')
+  expect(session?.props).toMatchObject({ display: 'none', position: 'absolute', right: 0 })
   await ui.unmount()
 })
 
@@ -135,14 +149,12 @@ test('desktop: the cache pill counts down from the last response and turns cold'
   for await (const _ of $.turn.step({ turnId: 't-1', index: 0, model: 'claude-opus-5-5', messages: [] } as never) as AsyncIterable<unknown>) {
     // drain
   }
-  // The cache is its own pill, right after the usage one.
+  // The cache is a segment of this session's pill, after the context.
   await clock.advance(30_000)
-  let pill = (await images(ui))[1]!
-  expect(pill.alt).toBe('prompt cache warm for 5m')
+  expect(await sessionAlt(ui)).toBe('context 25% used (50k/200k), prompt cache warm for 5m, $4.3 estimated cost this session')
   await clock.advance(5 * 60_000)
-  pill = (await images(ui))[1]!
-  expect(pill.alt).toBe('prompt cache cold: the next message re-reads the whole context')
-  expect(pill.source).toContain('>cold</text>')
+  expect(await sessionAlt(ui)).toContain('prompt cache cold: the next message re-reads the whole context')
+  expect((await images(ui)).at(-1)!.source).toContain('>cold</text>')
   await ui.unmount()
 })
 
@@ -159,7 +171,7 @@ test('desktop: a one-hour cache never reads past 1h, even before the band ticks'
   for await (const _ of $.turn.step({ turnId: 't-1', index: 0, model: 'claude-opus-5-5', messages: [] } as never) as AsyncIterable<unknown>) {
     // drain
   }
-  expect((await images(ui))[1]!.alt).toBe('prompt cache warm for 1h')
+  expect(await sessionAlt(ui)).toContain('prompt cache warm for 1h,')
   await ui.unmount()
 })
 
@@ -175,10 +187,10 @@ test('desktop: figures turn amber from half used and red from four fifths', asyn
   })
   await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
   const ui = await mountBand($, 'desktop')
-  const pill = (await images(ui))[0]!.source
-  expect(pill).toContain('style="fill:#DC2626" ')
-  expect(pill).toContain('style="fill:#D97706" ')
-  expect(pill).toContain('style="fill:#059669" ')
+  const [account, session] = (await images(ui)).map(c => c.source)
+  expect(account).toContain('style="fill:#DC2626" ')
+  expect(account).toContain('style="fill:#D97706" ')
+  expect(session).toContain('style="fill:#059669" ')
   await ui.unmount()
 })
 
@@ -190,7 +202,7 @@ test('desktop: a new session shows the last plan windows and the estimated conte
   await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
   const ui = await mountBand($, 'desktop')
   // The cached weekly window reset before the mock clock's now, so it is dropped.
-  expect((await images(ui))[0]!.alt).toBe('5h 60% left, context 10% used (20k/200k)')
+  expect((await images(ui)).map(c => c.alt)).toEqual(['5h 60% left', 'context 10% used (20k/200k)'])
   await ui.unmount()
 })
 
@@ -230,7 +242,7 @@ test('desktop: the Fable weekly window joins the pill after 7d, with its reset o
   await clock.advance(1)
   const ui = await mountBand($, 'desktop')
   const [pill] = await images(ui)
-  expect(pill!.alt).toBe('5h 70% left, 7d 90% left, Fable 60% left, context 25% used (50k/200k)')
+  expect(pill!.alt).toBe('5h 70% left, 7d 90% left, Fable 60% left')
   expect(pill!.source).toContain('>60%</text>')
   // Fable resets with 7d, so the card leaves it out.
   expect(JSON.stringify(await resetCard(ui))).not.toContain('Fable')
@@ -238,6 +250,16 @@ test('desktop: the Fable weekly window joins the pill after 7d, with its reset o
   expect(calls).toHaveLength(1)
   expect(calls[0]!.url).toBe('https://api.anthropic.com/api/oauth/usage')
   expect(calls[0]!.init.auth).toBe('h-1')
+  await ui.unmount()
+})
+
+test('terminal: the account figures and this session\'s sit in two groups', async ($, on) => {
+  setup(on, { usage: FULL })
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'terminal' } as never)
+  const ui = await mountBand($, 'terminal')
+  expect(JSON.stringify(await ui.find({ key: 'account' }))).toContain('7d ')
+  expect(JSON.stringify(await ui.find({ key: 'account' }))).not.toContain('ctx ')
+  expect(JSON.stringify(await ui.find({ key: 'session' }))).toContain('ctx ')
   await ui.unmount()
 })
 
@@ -297,7 +319,7 @@ test('an account with no Fable row shows no Fable segment', async ($, on) => {
   await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
   await clock.advance(1)
   const ui = await mountBand($, 'desktop')
-  expect((await images(ui))[0]!.alt).toBe('5h 70% left, 7d 90% left, context 25% used (50k/200k)')
+  expect((await images(ui))[0]!.alt).toBe('5h 70% left, 7d 90% left')
   await ui.unmount()
 })
 
@@ -310,4 +332,90 @@ test('with no first-party login nothing is requested', async ($, on) => {
   expect(calls).toHaveLength(0)
   expect((await images(ui))[0]!.alt).not.toContain('Fable')
   await ui.unmount()
+})
+
+// An Enterprise session: no plan windows, only the context and cost.
+const ENTERPRISE = () => ({ rateLimits: [], context: { window: 200_000, tokens: 50_000 }, cost: { usd: 4.321 } })
+
+const withSpend = (extra: unknown) => ({ ...USAGE_BODY, limits: [], extra_usage: extra })
+const SPEND = { is_enabled: true, monthly_limit: 100_000, used_credits: 45_710, utilization: 45.71 }
+
+test('desktop: an Enterprise account shows Org in place of 5h / 7d, exact amounts on hover', async ($, on) => {
+  const clock = setup(on, { usage: ENTERPRISE })
+  endpoint(on, () => ({ status: 200, body: withSpend(SPEND) }))
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
+  await clock.advance(1)
+  const ui = await mountBand($, 'desktop')
+  const [pill] = await images(ui)
+  expect(pill!.alt).toBe('Org 54.3% left ($457/$1k)')
+  expect(pill!.source).toContain('>54.3%</text>')
+  expect(pill!.source).toContain('>$457/$1k</text>')
+  const card = JSON.stringify(await resetCard(ui))
+  expect(card).toContain('Org: $457.10 / $1,000 · resets in ')
+  await ui.unmount()
+})
+
+test('terminal: the text band shows Org with its amounts', async ($, on) => {
+  const clock = setup(on, { usage: ENTERPRISE })
+  endpoint(on, () => ({ status: 200, body: withSpend(SPEND) }))
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'terminal' } as never)
+  await clock.advance(1)
+  const ui = await mountBand($, 'terminal')
+  const text = await drawnText(ui)
+  expect(text).toContain('"Org "')
+  expect(text).toContain('54.3%')
+  expect(text).toContain(' ($457/$1k)')
+  await ui.unmount()
+})
+
+test('desktop: with no cap, Org shows the amount spent and "no cap", uncolored', async ($, on) => {
+  const clock = setup(on, { usage: ENTERPRISE })
+  endpoint(on, () => ({ status: 200, body: withSpend({ ...SPEND, monthly_limit: 0, utilization: 0 }) }))
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
+  await clock.advance(1)
+  const ui = await mountBand($, 'desktop')
+  const [pill] = await images(ui)
+  expect(pill!.alt).toBe('Org $457 spent, no cap')
+  expect(pill!.source).toContain('>no cap</text>')
+  expect(JSON.stringify(await resetCard(ui))).toContain('Org: $457.10 spent · resets in ')
+  await ui.unmount()
+})
+
+for (const [name, usage, extra] of [
+  ['spend is off', ENTERPRISE, { ...SPEND, is_enabled: false }],
+  ['its amounts are null', ENTERPRISE, { ...SPEND, monthly_limit: null, used_credits: null }],
+  ['the plan has 5h / 7d', FULL, SPEND],
+] as const) {
+  test(`Org stays hidden when ${name}`, async ($, on) => {
+    const clock = setup(on, { usage })
+    endpoint(on, () => ({ status: 200, body: withSpend(extra) }))
+    await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
+    await clock.advance(1)
+    const ui = await mountBand($, 'desktop')
+    expect((await images(ui))[0]?.alt ?? '').not.toContain('Org')
+    await ui.unmount()
+  })
+}
+
+test("desktop: a gateway's spend limit shows as Org, a percentage alone", async ($, on) => {
+  setup(on, { usage: () => ({ ...ENTERPRISE(), rateLimits: [{ kind: 'spend_limit', percentUsed: 62, resetsAt: FUTURE }] }) })
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
+  const ui = await mountBand($, 'desktop')
+  const [pill] = await images(ui)
+  expect(pill!.alt).toBe('Org 38% left')
+  expect(pill!.source).toContain('style="fill:#D97706"')
+  await ui.unmount()
+})
+
+test('an undivided pill still gets a hairline between two neighbours on one tone', () => {
+  const part = (text: string) => ({ kind: 'text' as const, text })
+  const { source } = pillSvg({
+    segments: [
+      { tone: 'speed', parts: [part('ctx 25%')] },
+      { tone: 'speed', parts: [part('85 tok/s')] },
+      { tone: 'cost', parts: [part('$4.3')] },
+    ],
+    alt: 'mixed',
+  })
+  expect(source.match(/class="s"/g)?.length).toBe(1)
 })

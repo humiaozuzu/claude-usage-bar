@@ -1,8 +1,9 @@
 // The band's chips as small SVGs, for surfaces that draw `Svg` (the desktop
 // app): a rounded pill of one or more segments, each tinted in its tone, with
 // an optional icon and text. Segments of one pill meet edge to edge, with a
-// hairline between when the pill asks for one. Each pill is its own image, so
-// a narrow window wraps pills instead of shrinking one wide picture.
+// hairline between when the pill asks for one, or where two neighbours share
+// a tone. Each pill is its own image, so a narrow window wraps pills instead
+// of shrinking one wide picture.
 
 export type Tone = 'usage' | 'cache' | 'cold' | 'cost' | 'speed'
 export type Icon = 'layers' | 'coin' | 'bolt' | 'snow'
@@ -84,7 +85,9 @@ function drawPill(pill: Pill): Drawn {
     light += `.g${n}{fill:${bgLight}}.i${n}{fill:none;stroke:${iconLight};stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}.i${n} .f{fill:${iconLight};stroke:none}`
     dark += `.g${n}{fill:${bgDark}}.i${n}{stroke:${iconDark}}.i${n} .f{fill:${iconDark}}`
     body.push(`<rect class="g${n}" x="${x.toFixed(1)}" y="0" width="${widths[n]!.toFixed(1)}" height="${HEIGHT}"/>`)
-    if (pill.isDivided && n > 0) body.push(`<rect class="s" x="${x.toFixed(1)}" y="0" width="1" height="${HEIGHT}"/>`)
+    // Two neighbours on one tone would read as one segment, so they get a
+    // hairline between whether the pill asks for one or not.
+    if (n > 0 && (pill.isDivided || pill.segments[n - 1]!.tone === segment.tone)) body.push(`<rect class="s" x="${x.toFixed(1)}" y="0" width="1" height="${HEIGHT}"/>`)
     body.push(drawParts(segment.parts, x + PAD_X, n))
     x += widths[n]!
   })
