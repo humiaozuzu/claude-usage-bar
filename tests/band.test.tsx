@@ -146,6 +146,23 @@ test('desktop: the cache pill counts down from the last response and turns cold'
   await ui.unmount()
 })
 
+test('desktop: a one-hour cache never reads past 1h, even before the band ticks', async ($, on) => {
+  const clock = setup(on, { usage: FULL })
+  on('turn.step', async function* () {
+    yield { kind: 'stop', stopReason: 'end_turn', usage: { input_tokens: 10, cache_creation_input_tokens: 500, ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 500, output_tokens: 20, cache_read_input_tokens: 0, model: 'm' } }
+    return { turnId: 't-1', index: 0, answer: '', toolUses: [] }
+  } as never)
+  await $.session.start({ source: 'startup', cwd: '/tmp', surface: 'desktop' } as never)
+  const ui = await mountBand($, 'desktop')
+  // The response ends between two band ticks, after the last stamp of `now`.
+  await clock.advance(10_000)
+  for await (const _ of $.turn.step({ turnId: 't-1', index: 0, model: 'claude-opus-5-5', messages: [] } as never) as AsyncIterable<unknown>) {
+    // drain
+  }
+  expect((await images(ui))[1]!.alt).toBe('prompt cache warm for 1h')
+  await ui.unmount()
+})
+
 test('desktop: figures turn amber from half used and red from four fifths', async ($, on) => {
   setup(on, {
     usage: () => ({

@@ -277,6 +277,9 @@ async function noteCache($: EngineInterface, u: TurnUsage, at: number) {
     const ttlMs = (u.ephemeral_1h_input_tokens ?? 0) > 0 ? ONE_HOUR_MS : (u.ephemeral_5m_input_tokens ?? 0) > 0 ? FIVE_MINUTES_MS : known
     return { session: id, until: at + ttlMs, ttlMs }
   })
+  // The band's clock last ticked before this response ended; bring it up to
+  // the response, or the countdown reads past the cache's lifetime.
+  await update($, now, prev => Math.max(prev, at))
 }
 
 async function sessionCache($: EngineInterface): Promise<CacheWarmth | null> {
@@ -326,7 +329,8 @@ function usagePill(r: Reading, fableWindow: Window | null): Pill | null {
 
 // The prompt cache's pill: time left while warm, "cold" once it lapsed.
 function cachePill(c: CacheWarmth, at: number): Pill {
-  const left = c.until - at
+  // Never more than the lifetime the cache was written for.
+  const left = Math.min(c.until - at, c.ttlMs)
   return left > 0
     ? { segments: [{ tone: 'cache', parts: [{ kind: 'icon', icon: 'layers' }, { kind: 'text', text: formatLeft(left) }] }], alt: `prompt cache warm for ${formatLeft(left)}` }
     : { segments: [{ tone: 'cold', parts: [{ kind: 'icon', icon: 'snow' }, { kind: 'text', text: 'cold', style: 'muted' }] }], alt: 'prompt cache cold: the next message re-reads the whole context' }
