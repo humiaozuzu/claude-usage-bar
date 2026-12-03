@@ -1,0 +1,12 @@
+{
+  "name": "usage-bar",
+  "description": "Plan usage, context fill and prompt-cache countdown above the Claude Code prompt",
+  "owner": { "name": "maple" },
+  "plugins": [
+    {
+      "name": "usage-bar",
+      "source": "./",
+      "description": "5h / 7d plan usage and context fill above the prompt"
+    }
+  ]
+}

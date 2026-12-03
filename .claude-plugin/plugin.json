@@ -1,0 +1,13 @@
+{
+  "name": "usage-bar",
+  "version": "1.0.0",
+  "description": "A bar above the prompt with 5h / 7d / Fable plan usage and context fill (reset times on hover), a prompt-cache countdown, and session cost and speed; plus a footer dot in the current model's color",
+  "author": {
+    "name": "maple"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "network": {
+    "hosts": ["api.anthropic.com"]
+  }
+}
